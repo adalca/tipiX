@@ -15,7 +15,7 @@ http://www.mit.edu/~adalca/tipiX/
 
 Contact:
 --------
-For any questions, discussion, suggestions or feature requests please contact [Adrian Dalca](http://adalca.mit.edu).
+For any questions, discussion, suggestions or feature requests please contact [Adrian Dalca](https://adalca.github.io/).
 
 License Info:
 -------------
