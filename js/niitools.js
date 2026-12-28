@@ -1,112 +1,120 @@
+/* global nifti */
+/* exported Volume */
+"use strict";
 
-
-
-
-function niiFile2pictureBoxs(loadObj, filenames, idx, TMP_DISPLAY) {
-
-    var worker = new Worker('js/webworker.js');
-    
-    worker.onmessage = function(e) {
-    
-        input = e.data.input;
-        thisidx = e.data.thisidx;
-    
-        slices = nii2sliceArray(input, TMP_DISPLAY);
-    
-        for (var i = 0; i < loadObj.yBins; i++) {
-            //imgBoxSet(pictureBoxes[i][thisidx].loadBoxName, "#99db99", loadObj.xBins);
-            pictureBoxes[i][thisidx].loaded = true;
-            pictureBoxes[i][thisidx].img = slices[i];
-            pictureBoxes[i][thisidx].imgWidth = pictureBoxes[i][thisidx].img.width;
-            pictureBoxes[i][thisidx].imgHeight = pictureBoxes[i][thisidx].img.height;
-            pictureBoxes[i][thisidx].x = thisidx;
-            pictureBoxes[i][thisidx].y = i;
+/** Decode one volume into compact display bytes in NIfTI storage order. */
+class Volume {
+    /** Read a local File or a fetched response, including gzip-compressed data. */
+    static async read(source, signal) {
+        let file = source;
+        if (typeof source === "string") {
+            file = await fetch(source, { signal });
+            if (!file.ok) {
+                throw new Error("Could not load volume (HTTP " + file.status + ").");
+            }
         }
-        
-        checkLoaded(loadObj);
-        writeLoadingTime();
-        
-        if (curPictureBox == null) { 
-            var canvas = document.getElementById(DRAW_CANVAS_NAME); 
-            drawImage(pictureBoxes[0][thisidx].img, canvas);
-            curPictureBox = pictureBoxes[0][thisidx];
+
+        let bytes = await file.arrayBuffer();
+        if (nifti.isCompressed(bytes)) {
+            bytes = await nifti.decompressAsync(bytes);
         }
-        
-        // load the next nii on this core.
-        var nextIdx = thisidx + txLoadCores;
-        if (nextIdx < loadObj.xBins)  {
-        
-            worker.postMessage({
-                'cmd':'load', 
-                'filenames':filenames, 
-                'loadObj':loadObj,
-                'idx':new Number(nextIdx)
-            });
+        const header = nifti.readHeader(bytes);
+        const [rank, width, height, slices, time, channels] = header.dims;
+        const depth = rank < 3 ? 1 : slices;
+        const planar = rank >= 5 && channels === 3;
+        const rgb = header.datatypeCode === nifti.NIFTI1.TYPE_RGB24;
+        const shape = [width, height, depth];
+        if (rank < 2 || rank > 7 || !shape.every(size => Number.isSafeInteger(size) && size > 0)) {
+            throw new Error("Invalid NIfTI dimensions.");
         }
-        
+
+        // Each file contributes one column. Never silently discard a time point or channel.
+        const extra = header.dims.slice(6, rank + 1);
+        if ((rank >= 4 && time > 1) || extra.some(size => size > 1)) {
+            throw new Error("Choose one 3D volume per NIfTI file.");
+        }
+        if (rank >= 5 && channels > 1 && (!planar || rgb)) {
+            throw new Error("Expected a scalar or three-channel NIfTI volume.");
+        }
+
+        const voxels = width * height * depth;
+        const count = planar || rgb ? 3 * voxels : voxels;
+        const offset = header.vox_offset;
+        const length = count * (rgb ? 1 : header.numBitsPerVoxel / 8);
+        const headerSize = header instanceof nifti.NIFTI2 ? 544 : 352;
+        const validOffset = Number.isSafeInteger(offset) && offset >= headerSize;
+        if (!validOffset || !Number.isSafeInteger(length) || offset + length > bytes.byteLength) {
+            throw new Error("Invalid NIfTI data offset or truncated volume.");
+        }
+
+        if (rgb && header.numBitsPerVoxel !== 24) {
+            throw new Error("Invalid NIfTI RGB voxel size.");
+        }
+
+        const data = new DataView(bytes, offset, length);
+        const pixels = rgb
+            ? new Uint8Array(bytes, offset, count)
+            : Volume.scale(data, header, count);
+        return { width, height, depth, pixels, planar, rgb };
     }
-    
-    worker.postMessage({
-        'cmd':'load', 
-        'filenames':filenames, 
-        'loadObj':loadObj,
-        'idx':new Number(idx)
-    });
-    
-}
 
-function niiFile2idx(filenames, file) {
-    
-    var idx = undefined;
-    for (var i = 0; i < filenames.length; i++) {
-        if (file.localeCompare(filenames[i]) == 0) {
-            idx = i;
-            break;
+    /** Scale finite scalar values together across all slices, honoring byte order and slope. */
+    static scale(data, header, count) {
+        const formats = {
+            2: ["getUint8", 1], 4: ["getInt16", 2], 8: ["getInt32", 4], 16: ["getFloat32", 4],
+            64: ["getFloat64", 8], 256: ["getInt8", 1], 512: ["getUint16", 2],
+            768: ["getUint32", 4],
+        };
+        const [method, step] = formats[header.datatypeCode] || [];
+        if (!method || header.numBitsPerVoxel !== 8 * step) {
+            throw new Error("Unsupported NIfTI voxel type.");
         }
-    }
-    
-    assert(typeof idx != 'undefined');
-    return idx;
+        const slope = header.scl_slope || 1;
+        const intercept = header.scl_slope ? header.scl_inter || 0 : 0;
+        const sample = i => data[method](i * step, header.littleEndian) * slope + intercept;
 
-}
+        // Keep zero black for nonnegative data and include negative values without wrapping.
+        let low = 0;
+        let high = -Infinity;
+        for (let i = 0; i < count; i++) {
+            const value = sample(i);
+            if (Number.isFinite(value)) {
+                low = Math.min(low, value);
+                high = Math.max(high, value);
+            }
+        }
 
-function nii2sliceArray(input, TMP_DISPLAY) {
-    
-    var classConstructor = input.header.data_type.constructor;
-    var width = input.header.dim[1];
-    var height = input.header.dim[2];
-    var nSlices = input.header.dim[3];
-    var isColor = input.header.dim[5] == 3;
-    
-    // get the slices in the image form.
-    var slices = new Array(nSlices)
-    var slice = 0;
-    
-    // flip files. 
-    for (var i = 0; i < nSlices; i++) {
-        slice = new classConstructor(input.data.image[i]); 
-        /*
-        //console.log(slice);
-        flippedslice = new Array(slice.length);
-        for (var j = 0; j < slice.length; j++) {
-            flippedslice[j] = slice[j];
-        }        
-        //console.log(slice);
-        flippedslice.reverse();
-        //console.log(flippedslice);
-        slices[i] = array2img(flippedslice, width, height, isColor, TMP_DISPLAY);
-        */
-        //console.log(slice);
-        flippedslice = arrayFlipVert(slice, width, height);
-        //console.log(flippedslice);
-        slices[i] = array2img(flippedslice, width, height, isColor, TMP_DISPLAY);
-        //slices.reverse();
-        
-        //sliceImgData = array2imgData(slice, width, height, isColor, TMP_DISPLAY);
-        
+        const pixels = new Uint8ClampedArray(count);
+        if (high > low) {
+            const scale = 255 / (high - low);
+            for (let i = 0; i < count; i++) {
+                const value = sample(i);
+                pixels[i] = Number.isFinite(value) ? (value - low) * scale : 0;
+            }
+        }
+        return pixels;
     }
-    
-    slices.reverse();
-    
-    return slices;
+
+    /** Render one slice, reversing rows and slice order as in the original viewer. */
+    static slice(volume, row) {
+        const { width, height, depth, pixels, planar, rgb } = volume;
+        const plane = width * height;
+        const start = (depth - 1 - row) * plane;
+        const stride = planar ? plane * depth : Number(rgb);
+        const image = new ImageData(width, height);
+
+        // Input is scalar, planar RGB or interleaved RGB. Canvas expects interleaved RGBA.
+        for (let y = 0; y < height; y++) {
+            let source = start + (height - y - 1) * width;
+            let target = y * width * 4;
+            for (let x = 0; x < width; x++, source++, target += 4) {
+                const index = rgb ? 3 * source : source;
+                image.data[target] = pixels[index];
+                image.data[target + 1] = pixels[index + stride];
+                image.data[target + 2] = pixels[index + 2 * stride];
+                image.data[target + 3] = 255;
+            }
+        }
+        return image;
+    }
 }

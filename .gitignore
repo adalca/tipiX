@@ -2,3 +2,5 @@
 /.settings
 dataSets
 /.metadata
+
+/node_modules/

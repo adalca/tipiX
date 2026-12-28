@@ -1,206 +1,172 @@
-<!DOCTYPE HTML>
-<html>
+<!doctype html>
+<html lang="en">
 <head>
-<link href="style/style.css" rel="stylesheet" type="text/css">
-<link href="style/iframe.css" rel="stylesheet" type="text/css">
-<link href="style/nav.css" rel="stylesheet" type="text/css">
-
-<!-- scripts -->
-<script type="text/javascript" src='ext-js/xio.js'></script>
-<script src="ext-js/sprintf-0.7-beta1.js" type="text/javascript"></script>
-<script src="ext-js/sscanf.js" type="text/javascript"></script>
-<script src="ext-js/jquery-1.9.1.min.js" type="text/javascript"></script>
-<script src="js/niitools.js"  type="text/javascript"></script>
-<script src="js/imDisplay.js"  type="text/javascript"></script>
-<script src="js/nav.js"  type="text/javascript"></script>
-<script src="js/tools.js"  type="text/javascript"></script>
-<script src="js/load.js"  type="text/javascript"></script>
-<title>tipiX - large dataset visualization</title>
-
-<!-- LICENSE Info:
-mipiX is licensed under the MIT License:
-http://www.opensource.org/licenses/mit-license.php
-See LICENSE file for more information
--->
-
-<meta charset="utf-8">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>tipiX - large dataset visualization</title>
+    <link rel="icon" href="images/logo_25.png">
+    <link rel="stylesheet" href="style/style.css">
+    <link rel="stylesheet" href="style/nav.css">
+    <script defer src="ext-js/nifti-reader.min.js"></script>
+    <script defer src="js/niitools.js"></script>
+    <script defer src="js/dataset.js"></script>
+    <script defer src="js/load.js"></script>
+    <script defer src="js/grid.js"></script>
+    <script defer src="js/imDisplay.js"></script>
+    <script defer src="js/core.js"></script>
+    <script defer src="js/nav.js"></script>
 </head>
-<body onload="reshapeCanvas();" onResize="reshapeCanvas();">
-<div id="nav-container">
-  <h1>tipiX - large dataset visualization</h1>
-  <a id="examples-tab-title" onClick="nav('examples')" href="#"> Examples </a> <a id="userSets-tab-title" onClick="nav('userSets')" href="#"> Load </a> <a id="about-tab-title"  onClick="nav('about')" href="#"> About </a> </div>
+<body>
+    <nav id="nav-container">
+        <h1>tipiX - large dataset visualization</h1>
+        <button data-tab="about" aria-expanded="false">About</button>
+        <button data-tab="userSets" aria-expanded="false">Load</button>
+        <button data-tab="examples" aria-expanded="false">Examples</button>
+    </nav>
 
-<div id="menu-container">
-  <div id="tab-container">
-    <div id="about-tab" class="tab" >
-      <div class="close_button"><a href="#" onClick="nav('about')">x</a></div>
-      <h2> About tipiX </h2>
-      tipiX is a tool for very quickly exploring different dimentions of image sets, for example the time-of-day vs seasons in landscape pictures from similar view points, or a medical dataset. It's also useful in visualizing simple datasets like timelapses. Try an <a href="#" onClick="nav('examples')">example</a> dataset or <a href="#" onClick="nav('userSets')">load your own</a> dataset. <br />
-      Once loaded, movement with the mouse along x or y can explore different dimensions of the data. tipiX is written and maintained by <a href="https://adalca.github.io/">Adrian Dalca</a>, and is open-sourced on <a href="https://github.com/adalca/tipiX">github</a>. <br />
-      <br />
-      <div style="width:300px; display:inline-block;">
-        <h2 style> Control shortcuts </h2>
-        <div id="control-text"> <a href="">Fix x (x) </a> <a href="">Fix y (y) </a> <a href="">toggle info panel (i)</a> <a href="">toggle control/about panel (c)</a> <a href="">reset state (esc)</a> </div>
-      </div>
-      <div style="width:300px; display:inline-block; float:right; ">
-        <h2 style> Quick Load </h2>
-        <div id="load-local-main"  class="loadtab" style="height:120px; width:300px; ">
-          <input type="file" id="files" name="files[]" multiple />
-          <div id="drop_zone_main" onMouseOver="onOff('drop_zone_main');" onMouseOut="onOff('drop_zone_main');" onClick="$('#files').click();">
-            <div id="drop_zone_main_text" > <strong>click</strong> or <strong>drag and drop</strong> <br />
-              to load images </div>
-          </div>
-        </div>
-      </div>
+    <main id="main-container">
+        <canvas id="mainDisplay" width="600" height="450" aria-label="Selected image"></canvas>
+        <div id="xlabel" class="axis" hidden><span id="xlabelspan"></span></div>
+        <div id="ylabel" class="axis" hidden><span id="ylabelspan"></span></div>
+    </main>
+    <p id="status" role="status"></p>
+    <input type="file" id="files" accept=".png,.jpg,.jpeg,.nii,.gz" multiple hidden>
+
+    <div id="menu-container" hidden>
+        <section id="about-tab" class="tab" hidden>
+            <button class="close" data-tab="about" aria-label="Close About">×</button>
+            <h2>About tipiX</h2>
+            <p>
+                Explore a time lapse, a grid of photos, or slices from a series of volumes.
+                Try an <button data-tab="examples">example</button> or
+                <button data-tab="userSets">load your own files</button>.
+                Move the pointer horizontally to change columns and vertically to change rows.
+            </p>
+            <p>
+                Written and maintained by <a href="https://adalca.github.io/">Adrian Dalca</a>.
+                Source code on <a href="https://github.com/adalca/tipiX">GitHub</a>.
+            </p>
+            <div class="columns">
+                <div>
+                    <h2>Keyboard shortcuts</h2>
+                    X and Y lock or unlock each axis<br>
+                    I toggles information and controls<br>
+                    C toggles About<br>
+                    Esc releases both locks
+                </div>
+                <div>
+                    <h2>Quick load</h2>
+                    <button class="drop-zone" id="drop_zone_main">
+                        <strong>Click</strong> or <strong>drop files here</strong> to load images
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <section id="examples-tab" class="tab" hidden>
+            <button class="close" data-tab="examples" aria-label="Close Examples">×</button>
+            <h2>Example datasets</h2>
+            <div class="columns">
+                <div>
+                    <button data-example="boston4day">
+                        <img alt=""
+                            data-src="https://www.mit.edu/~adalca/tipiX/thumbs/boston4day.jpg">
+                        <strong>Boston hours and days</strong>
+                    </button>
+                    <p>Move across five days and down through each hour.</p>
+                </div>
+                <div>
+                    <button data-example="lupus">
+                        <img alt="" data-src="https://www.mit.edu/~adalca/tipiX/thumbs/T1.jpg">
+                        <strong>Brain MRIs</strong>
+                    </button>
+                    <p>
+                        <a href="https://www.insight-journal.org/midas/collection/view/191">
+                            NAMIC Lupus White Matter Lesion
+                        </a><br>
+                        Move across patients and down through slices.
+                    </p>
+                </div>
+                <div>
+                    <button data-example="emerald">
+                        <img alt="" data-src="https://www.mit.edu/~adalca/tipiX/thumbs/emerald.jpg">
+                        <strong>Emerald Lake time lapse</strong>
+                    </button>
+                    <p>Move across 337 photos in chronological order.</p>
+                </div>
+            </div>
+        </section>
+
+        <section id="userSets-tab" class="tab" hidden>
+            <button class="close" data-tab="userSets" aria-label="Close Load">×</button>
+            <h2>Load dataset</h2>
+            <p>
+                Choose JPEG, PNG or NIfTI files. Number a series like <em>file_1.jpg</em>,
+                <em>file_2.jpg</em>. For a grid, use the row first, as in <em>file_2_3.jpg</em>.
+                For NIfTI, each file is a column and each slice is a row.
+            </p>
+            <div id="userSets-menu">
+                <button data-load="local" aria-expanded="true">Load from computer</button>
+                <button data-load="web" aria-expanded="false">Load from web</button>
+            </div>
+            <div id="load-local" class="loadtab">
+                <button class="drop-zone" id="drop_zone">
+                    <strong>Click</strong> or <strong>drop files here</strong> to load images
+                </button>
+            </div>
+            <div id="load-web" class="loadtab" hidden>
+                <form id="userSet">
+                    <label><input type="radio" name="nDims" value="1" checked> 1D</label>
+                    <label><input type="radio" name="nDims" value="2" id="nDims2"> 2D</label>
+                    <label id="yBins" hidden>
+                        Rows <input name="yBins" type="number" min="1" value="1" disabled required>
+                    </label>
+                    <label>
+                        Columns <input name="xBins" type="number" min="1" value="30" required>
+                    </label>
+                    <p>
+                        Use one %d per axis, starting at 1. For a grid, use
+                        <em>frame_%d_%d.png</em> with the row first.
+                    </p>
+                    <label>
+                        Filename
+                        <input name="path" type="text" required>
+                    </label>
+                    <button type="submit">Load</button>
+                </form>
+            </div>
+        </section>
     </div>
-    <div id="examples-tab" class="tab">
-      <div class="close_button"><a href="#" onClick="nav('examples')">x</a></div>
-      <h2> Example Datasets </h2>
-      <div class="set-container"> <a href="#" onClick="launchDisplay('boston4day');"> <img alt="boston4day" src="http://www.mit.edu/~adalca/tipiX/thumbs/boston4day.jpg"> </a><br />
-        <strong>Boston hours & days</strong> <br/>
-        1-hour averages of several shots<br />
-        y axis: hour of day (top=morning) <br />
-        x axis: days 1 through 5 </div>
-      <div class="set-container"> <a href="#" onClick="launchDisplay('lupus');"> <img alt="T1" src="http://www.mit.edu/~adalca/tipiX/thumbs/T1.jpg" > </a> <br />
-        <strong>Brain MRIs</strong> <br/>
-        <a href="http://www.insight-journal.org/midas/collection/view/191" target="_blank">NAMIC: Lupus White Matter Lesion</a><br />
-        y axis: slices of a patient <br />
-        x axis: different patients </div>
-      <div class="set-container"> <a href="#" onClick="launchDisplay('emerald');"> <img alt="Emerald Lake" src="http://www.mit.edu/~adalca/tipiX/thumbs/emerald.jpg"> </a> <br />
-        <strong>Timelapse of Emerald Lake</strong> <br />
-        337 shots <br />
-        x axis: timelapse </div>
+
+    <div id="iframe-controls-container" hidden>
+        <span id="iframe-info"></span>
+        <a id="open-dataset" target="_blank" rel="noopener" hidden>
+            <img src="images/logoText_25.png" id="iFrameLogoText" alt="Open dataset in tipiX">
+        </a>
     </div>
-    
-    <!-- Loading Dataset -->
-    
-    <div id="userSets-tab" class="tab">
-      <div class="close_button"><a href="#" onClick="nav('userSets')">x</a></div>
-      <h2>Load dataset</h2>
-      The files should be numbered similar to: <em>file_1.jpg</em>, <em>file_2.jpg</em>, ... <em>file_57.jpg</em><br>
-      Many medical and image formats are accepted.
-      </p>
-      <p>For exploring data in 2 meta-dimensions with images, use: <em>file_1_1.jpg</em>, <em>file_1_2.jpg</em>, ... <em>file_1_15.jpg</em>, <em>file_2_1.jpg</em>. <br />
-        The first number will be used as the y (rows) coordinate in the 2D matrix.</p>
-      <div id="userSets-menu"> <a id="load-local-title" class="loadtab-title" onClick="navLoad('local')" href="#"> Load from computer </a> <a id="load-web-title" class="loadtab-title" onClick="navLoad('web')" href="#"> Load from Web </a> </div>
-      <div id="loadtab-wrapper">
-        <div  id="load-local"  class="loadtab">
-          <input type="file" id="files" name="files[]" multiple />
-          <div id="drop_zone" onMouseOver="onOff('drop_zone');" onMouseOut="onOff('drop_zone');" onClick="$('#files').click();">
-            <div id="drop_zone_text" > <strong>click</strong> or <strong>drag and drop</strong> <br />
-              to load images </div>
-          </div>
-        </div>
-        <div id="load-web" class="loadtab"> For example, for monthly images, one might use xBins=<em>12</em> and filenames=<em>http://www.mywebsite/mydata/month_%d.jpg</em> <br/>
-          or for hourly and monthy data: yBins=<em>24</em>, xBins=<em>12</em> and filenames=<em>http://www.mywebsite/mydata/hourMonth_%d_%d.jpg</em> <br/>
-          <br />
-          <form style="text-align:left;" id="userSet">
-            Number of dimensions to explore: 1D
-            <input type="radio" name="nDims" value="1"  id="nDims1" checked>
-            2D
-            <input type="radio" name="nDims" value="2" id="nDims2">
-            <br />
-            <span id="yBins" style="display:inline"> yBins:
-            <input name="yBins" type="text" value="1" size="4" maxlength="4" >
-            &nbsp; &nbsp; &nbsp; </span> xBins:
-            <input name="xBins" type="text" value="30" size="4" maxlength="4">
-            <br />
-            filename:
-            <input name="filename" type="text" value="http://www.mit.edu/~adalca/tipiX/imageSets/bostonStorm//l_average_img_%d.jpg" size="100">
-            <br />
-            <input type="button" onclick="launchDisplay('userSetWeb');" value="Load!">
-          </form>
-        </div>
-      </div>
-    </div>
-  </div>
-</div>
-</div>
-</div>
 
-
-<canvas id="mainDisplayTest" width="200" height="200" style="border-width:1px; visibility:hidden;"> 
-</canvas>
-
-<div id="main-container">
-  <div id="display-container">
-    <canvas id="mainDisplay" width="1200" height="900"></canvas>
-  </div>
-  <div id="xlabel"><span id="xlabelspan">xlabel</span></div>
-  <div id="ylabel"><span id="ylabelspan">ylabel</span></div>
-</div>
-  
-  <div id="iframe-controls-container">
-    <span id="iframe-info"></span>
-    
-    <a href="#" onclick="openDataURL('_blank')">
-   
-    <img src="../images/logoText_25.png" style="right:0px; position:fixed; opacity:0.5; padding:10px; bottom:0px;" id="iFrameLogoText">
-   </a>
-  </div>
-
-
-<!-- Info Container. Current_data, Load_data, TODOs, itneraction interface --> 
-
-<a href="#" id="info-clip" class="off" onMouseDown="onOff('info-clip'); updownContainer('info-container');"> i </a>
-<div id="info-container" class="down">
-  <div id="info-title">
-    <h3>Information </h3>
-  </div>
-  <hr>
-  <div id="info-text"> <span class="title">Mouse Position:</span><span id="mouse-position"></span> <br />
-    <span class="title">Filename:</span><span id="file-name"></span> <br />
-    <span class="title">Load Time:</span><span id="loadTime"></span> <br />
-    <span class="title">Load Percentage:</span><span id="loadPerc"> </span> <br />
-    <span class="title">Lockx:</span><span id="lockx"> </span> <br />
-    <span class="title">Locky:</span><span id="locky"> </span> <br />
-  </div>
-  
-  <!-- play button -->
-  <form>
-	Controls:<br />
-    <input id="play" type="button" onclick="changePlayState(); continuousPlay(0);" value="video play"><br />
-	<input id="rotate" type="button" onclick="addRotateion(Math.PI/2);" value="    rotate" style="background-image: url(images/arrow.png); background-size:contain; background-repeat:no-repeat;">
-	
-	<br /> Swap two dimensions in 4D data (this can take a minute) <br />
-	<input id="swap1" type="input" size="2" value="0">
-	<input id="swap2" type="input" size="2" value="2">
-	
-	<input id="swap" type="button" onclick="swapClick(this.form);" value="Swap">
-  </form>
- 
-  
-  <hr>
-  <div id="loading-canvas-container">
-    <h3>Loading </h3>
-    <div id="loadMatrix">
-		<canvas id="loadingCanvas" width="200" height="200"></canvas>
-	</div>
-  </div>
-  <hr>
-  <div id="preview-canvas-container" style="visibility:hidden">
-    <h3>Preview </h3>
-    <div id="previewMatrixLink"> <a href="#" onClick="loadPreviewMatrix(loadObj);">Preview Data</a> | <a href="#" onClick="clearPreviewMatrix(loadObj);">Clear</a> </div>
-    <div id="previewMatrix">
-		<canvas id="previewCanvas" width="200" height="200"></canvas>
-	</div>
-  </div>
-  <div id="debug" style="visibility:hidden"></div>
-  <div id="imgnr" style="visibility:hidden"></div>
-  <div id="time" style="visibility:hidden"></div>
-  <output id="list"></output>
-</div>
-<script src="js/core.js"></script> 
-<script type="text/javascript">
-	var _gaq = _gaq || [];
-	_gaq.push(['_setAccount', 'UA-477540-7']);
-	_gaq.push(['_trackPageview']);
-	
-	(function() {
-	  var ga = document.createElement('script'); ga.type = 'text/javascript'; ga.async = true;
-	  ga.src = ('https:' == document.location.protocol ? 'https://ssl' : 'http://www') + '.google-analytics.com/ga.js';
-	  var s = document.getElementsByTagName('script')[0]; s.parentNode.insertBefore(ga, s);
-	})();
-</script>
+    <button id="info-clip" aria-controls="info-container" aria-expanded="false"
+        aria-label="Information and controls">i</button>
+    <aside id="info-container" hidden>
+        <h3>Information</h3>
+        <dl>
+            <dt>Position</dt><dd id="mouse-position"></dd>
+            <dt>Filename</dt><dd id="file-name"></dd>
+            <dt>Load time</dt><dd id="loadTime"></dd>
+            <dt>Processed</dt><dd id="loadPerc"></dd>
+            <dt>X locked</dt><dd id="lockx">false</dd>
+            <dt>Y locked</dt><dd id="locky">false</dd>
+        </dl>
+        <h3>Controls</h3>
+        <button id="play" disabled>Play</button>
+        <button id="rotate" disabled>Rotate</button>
+        <p>Axes 0 and 1 are rows and columns. Axes 2 and 3 are image height and width.</p>
+        <input id="swap1" type="number" min="0" max="3" value="0" aria-label="First axis">
+        <input id="swap2" type="number" min="0" max="3" value="2" aria-label="Second axis">
+        <button id="swap" disabled>Swap</button>
+        <h3>Loading</h3>
+        <canvas id="loadingCanvas" width="200" height="200" aria-label="Frame status"></canvas>
+        <p>Green frames are ready. Red frames are missing or unreadable.</p>
+    </aside>
 </body>
 </html>

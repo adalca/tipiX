@@ -1,0 +1,17 @@
+{
+    "name": "tipix",
+    "private": true,
+    "scripts": {
+        "lint": "eslint js tests",
+        "test": "node --test tests/*.test.mjs",
+        "bundle-reader": "esbuild node_modules/nifti-reader-js/dist/nifti.js --bundle --minify --global-name=nifti --outfile=ext-js/nifti-reader.min.js"
+    },
+    "devDependencies": {
+        "@eslint/js": "10.0.1",
+        "esbuild": "0.28.2",
+        "eslint": "10.17.0",
+        "globals": "17.15.1",
+        "nifti-reader-js": "0.8.1",
+        "playwright-core": "1.66.1"
+    }
+}
